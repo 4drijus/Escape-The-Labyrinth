@@ -2,7 +2,9 @@ package lt.escape.labyrinth.client;
 
 import java.awt.Color;
 import java.awt.Graphics;
+import java.awt.Graphics2D;
 import java.awt.Image;
+import java.awt.RenderingHints;
 
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -62,6 +64,12 @@ public class GamePanel extends JPanel implements IObserver {
     private final long[] lastVerticalMove = new long[2];
 
     private static final long EFFECT_HOLD_NANOS = 150_000_000L;
+
+    // Reload animation above a turret (see drawReloadDots).
+    private static final long RELOAD_DOT_STEP_MS = 200;
+    private static final int RELOAD_DOT_SIZE = 6;
+    private static final int RELOAD_DOT_GAP = 10;
+    private static final Color RELOAD_DOT_COLOR = new Color(255, 230, 120);
 
     public GamePanel(NetworkClient networkClient) {
         this.networkClient = networkClient;
@@ -207,10 +215,15 @@ public class GamePanel extends JPanel implements IObserver {
             g.drawRect((int) exit.getX(), (int) exit.getY(), (int) exit.getWidth(), (int) exit.getHeight());
         }
 
-        // Enemies
+        // Enemies -- a reloading turret gets three dots above it.
         for (EnemyState enemy : state.getEnemies()) {
             Image sprite = Assets.getEnemySprite(enemy.getType());
             g.drawImage(sprite, (int) enemy.getX(), (int) enemy.getY(), this);
+            if (enemy.isReloading()) {
+                int centerX = (int) enemy.getX() + sprite.getWidth(this) / 2;
+                int dotsY = enemy.getY() >= 12 ? (int) enemy.getY() - 10 : (int) enemy.getY() + sprite.getHeight(this) + 4;
+                drawReloadDots(g, centerX, dotsY, System.currentTimeMillis());
+            }
         }
 
         // Bullets
@@ -232,6 +245,31 @@ public class GamePanel extends JPanel implements IObserver {
         );
         drawHealth(g, "P1", state.getPlayer1Health(), 10, new Color(80, 140, 255));
         drawHealth(g, "P2", state.getPlayer2Health(), getWidth() - 110, new Color(255, 90, 90));
+    }
+
+    /**
+     * Reload animation: three dots, one filled, the filled one moving along
+     * every RELOAD_DOT_STEP_MS -- • ○ ○ -> ○ • ○ -> ○ ○ • -> • ○ ○ ...
+     * (centerX, y) is the middle of the row's top edge.
+     */
+    static void drawReloadDots(Graphics g, int centerX, int y, long timeMillis) {
+        int active = (int) ((timeMillis / RELOAD_DOT_STEP_MS) % 3);
+        Graphics2D g2 = (Graphics2D) g.create();
+        try {
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(RELOAD_DOT_COLOR);
+            int left = centerX - RELOAD_DOT_GAP - RELOAD_DOT_SIZE / 2;
+            for (int i = 0; i < 3; i++) {
+                int x = left + i * RELOAD_DOT_GAP;
+                if (i == active) {
+                    g2.fillOval(x, y, RELOAD_DOT_SIZE, RELOAD_DOT_SIZE);
+                } else {
+                    g2.drawOval(x, y, RELOAD_DOT_SIZE - 1, RELOAD_DOT_SIZE - 1);
+                }
+            }
+        } finally {
+            g2.dispose();
+        }
     }
 
     private void drawHealth(Graphics g, String label, int health, int x, Color color) {

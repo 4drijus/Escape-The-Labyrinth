@@ -4,9 +4,9 @@ import lt.escape.labyrinth.shared.EnemyType;
 
 public class InstaDeathTurret extends Turret {
 
-    /** Reloads for 2 s after every 2 bullets. */
+    /** Reloads for 6 s after every 2 bullets. */
     private static final int MAGAZINE_SIZE = 2;
-    private static final double RELOAD_SECONDS = 2.0;
+    private static final double RELOAD_SECONDS = 6.0;
 
     public InstaDeathTurret(double x, double y, int firingIntervalMs) {
         super(x, y, firingIntervalMs, MAGAZINE_SIZE, RELOAD_SECONDS);

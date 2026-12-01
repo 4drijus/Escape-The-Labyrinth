@@ -4,6 +4,7 @@ public class EnemyState {
     private final EnemyType type;
     private double x;
     private double y;
+    private boolean reloading; // turrets only: true while the reload animation should show
 
     public EnemyState(EnemyType type, double x, double y) {
         this.type = type;
@@ -29,5 +30,13 @@ public class EnemyState {
 
     public void setY(double y) {
         this.y = y;
+    }
+
+    public boolean isReloading() {
+        return reloading;
+    }
+
+    public void setReloading(boolean reloading) {
+        this.reloading = reloading;
     }
 }

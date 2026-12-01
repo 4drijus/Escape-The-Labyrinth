@@ -4,9 +4,9 @@ import lt.escape.labyrinth.shared.EnemyType;
 
 public class NormalTurret extends Turret {
 
-    /** Reloads for 2 s after every 5 bullets. */
+    /** Reloads for 6 s after every 5 bullets. */
     private static final int MAGAZINE_SIZE = 5;
-    private static final double RELOAD_SECONDS = 2.0;
+    private static final double RELOAD_SECONDS = 6.0;
 
     private final int damage;
 

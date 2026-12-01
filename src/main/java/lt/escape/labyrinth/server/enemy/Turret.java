@@ -52,14 +52,18 @@ public abstract class Turret extends Enemy {
 
         if (isReloading()) {
             reloadSecondsLeft -= deltaTime;
-            if (reloadSecondsLeft <= 0) {
-                reloadSecondsLeft = 0;
-                bulletsLeft = magazineSize;
+            if (reloadSecondsLeft > 0) {
+                return Collections.emptyList();
             }
-            return Collections.emptyList();
+            // Reload done: full magazine, and the first shot goes out now
+            // instead of after another whole firing interval.
+            reloadSecondsLeft = 0;
+            bulletsLeft = magazineSize;
+            msSinceLastShot = firingIntervalMs;
+        } else {
+            msSinceLastShot += (long) (deltaTime * 1000);
         }
 
-        msSinceLastShot += (long) (deltaTime * 1000);
         if (bulletsLeft == 0 || msSinceLastShot < firingIntervalMs || players.isEmpty()) {
             return Collections.emptyList();
         }
