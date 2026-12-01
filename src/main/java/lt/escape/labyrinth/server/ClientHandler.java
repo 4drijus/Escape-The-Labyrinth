@@ -231,7 +231,8 @@ public class ClientHandler implements Runnable {
             EnemyState enemy = enemies.get(i);
             message.append(enemy.getType()).append(",")
                     .append(enemy.getX()).append(",")
-                    .append(enemy.getY());
+                    .append(enemy.getY()).append(",")
+                    .append(enemy.isReloading());
         }
 
         message.append("|BULLETS:");

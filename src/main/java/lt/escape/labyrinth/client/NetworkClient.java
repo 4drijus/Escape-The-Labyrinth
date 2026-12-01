@@ -289,7 +289,9 @@ public class NetworkClient {
             EnemyType type = EnemyType.valueOf(fields[0]);
             double x = Double.parseDouble(fields[1]);
             double y = Double.parseDouble(fields[2]);
-            enemies.add(new EnemyState(type, x, y));
+            EnemyState enemy = new EnemyState(type, x, y);
+            enemy.setReloading(fields.length > 3 && Boolean.parseBoolean(fields[3]));
+            enemies.add(enemy);
         }
         return enemies;
     }

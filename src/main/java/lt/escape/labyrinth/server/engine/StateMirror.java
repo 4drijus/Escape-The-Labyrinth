@@ -2,6 +2,7 @@ package lt.escape.labyrinth.server.engine;
 
 import lt.escape.labyrinth.server.enemy.Bullet;
 import lt.escape.labyrinth.server.enemy.Enemy;
+import lt.escape.labyrinth.server.enemy.Turret;
 import lt.escape.labyrinth.server.interactive.Door;
 import lt.escape.labyrinth.server.interactive.Lever;
 import lt.escape.labyrinth.server.level.Level;
@@ -95,6 +96,7 @@ final class StateMirror {
         for (int i = 0; i < enemies.size(); i++) {
             enemyStates.get(i).setX(enemies.get(i).getPositionX());
             enemyStates.get(i).setY(enemies.get(i).getPositionY());
+            enemyStates.get(i).setReloading(enemies.get(i) instanceof Turret turret && turret.isReloading());
         }
 
         List<BulletState> bulletStates = new ArrayList<>();
