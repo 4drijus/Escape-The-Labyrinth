@@ -8,12 +8,6 @@ import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.function.Predicate;
 
-/**
- * ITERATOR: walks EnemySystem's enemies and returns only the turrets that
- * pass the condition (a lambda), in the same order. Other enemies (spiky
- * bushes) and turrets that fail the condition are skipped.
- * Used through EnemySystem.turrets(condition), e.g. turrets(Turret::isOutOfAmmo).
- */
 final class TurretIterator implements Iterator<Turret> {
 
     private final List<Enemy> enemies;
