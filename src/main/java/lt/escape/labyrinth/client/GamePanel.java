@@ -37,6 +37,7 @@ public class GamePanel extends JPanel implements IObserver {
     private final InputHandler inputHandler;
     private final Timer gameTimer;
     private final SceneDecoration decorations = createDecorations();
+    private final LevelMenuView levelMenu = new LevelMenuView();
 
     private final PlayerRenderer[] playerRenderers = {
         createPlayerRenderer(),
@@ -69,7 +70,8 @@ public class GamePanel extends JPanel implements IObserver {
 
         inputHandler = new InputHandler(
                 networkClient,
-                this::editPlayerName
+                this::editPlayerName,
+                levelMenu
         );
         addKeyListener(inputHandler);
         setFocusable(true);
@@ -232,6 +234,9 @@ public class GamePanel extends JPanel implements IObserver {
         );
         drawHealth(g, "P1", state.getPlayer1Health(), 10, new Color(80, 140, 255));
         drawHealth(g, "P2", state.getPlayer2Health(), getWidth() - 110, new Color(255, 90, 90));
+
+        // Level menu overlay (Proxy pattern on the server decides what is locked/loaded).
+        levelMenu.draw(g, state, getWidth(), getHeight());
     }
 
     private void drawHealth(Graphics g, String label, int health, int x, Color color) {

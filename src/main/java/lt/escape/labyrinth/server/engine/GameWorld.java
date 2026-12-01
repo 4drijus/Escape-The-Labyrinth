@@ -8,10 +8,16 @@ import lt.escape.labyrinth.server.level.ILevelBuilder;
 import lt.escape.labyrinth.server.level.Level;
 import lt.escape.labyrinth.server.level.LevelLayout;
 import lt.escape.labyrinth.server.level.MediumLevelBuilder;
+import lt.escape.labyrinth.server.level.menu.ILevelEntry;
+import lt.escape.labyrinth.server.level.menu.LevelDescriptor;
+import lt.escape.labyrinth.server.level.menu.LevelLockedException;
+import lt.escape.labyrinth.server.level.menu.LevelMenu;
+import lt.escape.labyrinth.shared.LevelMenuEntryState;
 import lt.escape.labyrinth.shared.GameState;
 import lt.escape.labyrinth.shared.PlayerCommand;
 import lt.escape.labyrinth.shared.Player;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -24,7 +30,7 @@ import java.util.List;
  * every one of them over when a level is completed.
  *
  * Clients (GameServer, ClientHandler) use only start(), update(),
- * applyCommand(), getState() and getLevelNumber(). The subsystem classes are
+ * applyCommand(), requestLevel(), getState() and getLevelNumber(). The subsystem classes are
  * package-private, so they cannot even be referred to from outside this package.
  *
  * It also keeps the Prototype copies: the level template a restart copies,
@@ -51,29 +57,56 @@ public class GameWorld {
     private Checkpoint checkpoint;
     private volatile boolean saveRequested;
     private volatile boolean loadRequested;
+    // Level picked in a client's level menu (0 = none). Done in update(), like save/load.
+    private volatile int requestedLevel;
+    private volatile int requestingPlayer;
 
-    /** The standard game: Easy on the plains, Medium on the hill, Hard on the tower. */
+    /** The standard game, with the level menu behind proxies. */
     public GameWorld(GameState state, InteractiveElementFactory elementFactory) {
-        this(state, List.of(
-                new EasyLevelBuilder(elementFactory, LevelLayout.cave()),
-                new EasyLevelBuilder(elementFactory, LevelLayout.plains()),
-                new MediumLevelBuilder(elementFactory, LevelLayout.hill()),
-                new HardLevelBuilder(elementFactory, LevelLayout.tower())
-        ));
+        this(state, elementFactory, LevelMenu.Mode.PROXY);
     }
 
-    /** A custom sequence of levels. */
+    /**
+     * The standard game: Easy in the cave and on the plains, Medium on the hill, Hard on the tower.
+     *
+     * @param menuMode PROXY or REAL -- swaps the level menu's ILevelEntry implementation
+     */
+    public GameWorld(GameState state, InteractiveElementFactory elementFactory, LevelMenu.Mode menuMode) {
+        this(state, LevelMenu.create(menuMode, List.of(
+                new LevelDescriptor(1, "Cave", "Easy", new EasyLevelBuilder(elementFactory, LevelLayout.cave())),
+                new LevelDescriptor(2, "Plains", "Easy", new EasyLevelBuilder(elementFactory, LevelLayout.plains())),
+                new LevelDescriptor(3, "Hill", "Medium", new MediumLevelBuilder(elementFactory, LevelLayout.hill())),
+                new LevelDescriptor(4, "Tower", "Hard", new HardLevelBuilder(elementFactory, LevelLayout.tower()))
+        )));
+    }
+
+    /** A custom sequence of levels, each behind a proxy. */
     public GameWorld(GameState state, List<ILevelBuilder> levelBuilders) {
+        this(state, LevelMenu.create(LevelMenu.Mode.PROXY, describe(levelBuilders)));
+    }
+
+    /** A ready-made level menu. */
+    public GameWorld(GameState state, LevelMenu menu) {
         this.state = state;
         this.mirror = new StateMirror(state);
-        this.levels = new LevelSequence(levelBuilders);
+        this.levels = new LevelSequence(menu);
+    }
+
+    private static List<LevelDescriptor> describe(List<ILevelBuilder> builders) {
+        List<LevelDescriptor> descriptors = new ArrayList<>();
+        for (int i = 0; i < builders.size(); i++) {
+            descriptors.add(new LevelDescriptor(i + 1, "Level " + (i + 1), "Custom", builders.get(i)));
+        }
+        return descriptors;
     }
 
     /** Loads the first level. Call once, before the first update(). */
     public void start() {
+        System.out.println("Level menu mode: " + levels.menu().getMode());
         System.out.println("Starting level " + levels.number());
         levelTemplate = levels.current();
         load(levelTemplate.copy());
+        publishMenu("");
     }
 
     /**
@@ -92,6 +125,12 @@ public class GameWorld {
         if (loadRequested) {
             loadRequested = false;
             layoutChanged = loadCheckpoint();
+        }
+        int level = requestedLevel;
+        if (level > 0) {
+            requestedLevel = 0;
+            selectLevel(requestingPlayer, level);
+            layoutChanged = true; // also resends the menu, e.g. with "level is locked"
         }
 
         Player player1 = state.getPlayer1();
@@ -138,6 +177,15 @@ public class GameWorld {
         }
     }
 
+    /**
+     * A player picked a level in the level menu. Only sets a request;
+     * update() opens it on the game loop thread, through the level's proxy.
+     */
+    public void requestLevel(int playerId, int levelNumber) {
+        requestingPlayer = playerId;
+        requestedLevel = levelNumber;
+    }
+
     /** What the clients should be shown. Read-only for callers. */
     public GameState getState() {
         return state;
@@ -153,9 +201,41 @@ public class GameWorld {
         if (levels.isLast()) {
             System.out.println("All levels complete -- starting again from level 1");
         }
+        int finished = levels.number();
         levelTemplate = levels.advance();
         System.out.println("Starting level " + levels.number());
         load(levelTemplate.copy());
+        publishMenu("Level " + finished + " complete! Now playing level " + levels.number());
+    }
+
+    /** Opens a level chosen in the menu. The proxy may refuse it (locked). */
+    private void selectLevel(int playerId, int number) {
+        if (number < 1 || number > levels.menu().size()) {
+            publishMenu("There is no level " + number);
+            return;
+        }
+        try {
+            levelTemplate = levels.jumpTo(number);
+        } catch (LevelLockedException e) {
+            System.out.println("Player " + playerId + ": " + e.getMessage());
+            publishMenu(e.getMessage());
+            return;
+        }
+        System.out.println("Player " + playerId + " opened level " + number + " from the menu");
+        state.getPlayer1().resetHealth();
+        state.getPlayer2().resetHealth();
+        load(levelTemplate.copy());
+        publishMenu("Player " + playerId + " opened level " + number + ": " + levels.menu().entry(number).getName());
+    }
+
+    /** Copies the menu (through the ILevelEntry interface) into GameState for the clients. */
+    private void publishMenu(String message) {
+        List<LevelMenuEntryState> rows = new ArrayList<>();
+        for (ILevelEntry entry : levels.menu().getEntries()) {
+            rows.add(new LevelMenuEntryState(entry.getNumber(), entry.getName(), entry.getDifficulty(),
+                    entry.isUnlocked(), entry.isLoaded()));
+        }
+        state.setLevelMenu(rows, levels.number(), message);
     }
 
     private void saveCheckpoint() {
@@ -180,6 +260,7 @@ public class GameWorld {
         enemies.addBullets(saved.getBullets());
         interactions.resumeSwitches(List.of(state.getPlayer1(), state.getPlayer2()));
         System.out.println("Checkpoint loaded");
+        publishMenu("Checkpoint loaded");
         return true;
     }
 

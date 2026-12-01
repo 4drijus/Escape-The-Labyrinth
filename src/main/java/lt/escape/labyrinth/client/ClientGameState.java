@@ -7,6 +7,7 @@ import lt.escape.labyrinth.shared.EnemyState;
 import lt.escape.labyrinth.shared.ExitState;
 import lt.escape.labyrinth.shared.LeverState;
 import lt.escape.labyrinth.shared.LiftState;
+import lt.escape.labyrinth.shared.LevelMenuEntryState;
 import lt.escape.labyrinth.shared.PressurePlateState;
 import lt.escape.labyrinth.shared.TileState;
 import lt.escape.labyrinth.shared.WallState;
@@ -34,6 +35,12 @@ public class ClientGameState extends ISubject {
     private ExitState exit;
     private LeverState lever; // nullable -- arrives with LEVEL:, on/off every tick
     private List<LiftState> lifts = List.of(); // positions arrive every tick
+
+    // Level menu -- arrives with every LEVEL: message (MENU: line).
+    private List<LevelMenuEntryState> levelMenu = List.of();
+    private int currentLevelNumber = 1;
+    private String menuMessage = "";
+    private long menuMessageTime;
 
     public synchronized void update(
             double player1X,
@@ -106,6 +113,29 @@ public class ClientGameState extends ISubject {
     public synchronized void updateLifts(List<LiftState> lifts) {
         this.lifts = lifts;
         notifyObservers();
+    }
+
+    public synchronized void updateLevelMenu(List<LevelMenuEntryState> levelMenu, int currentLevelNumber, String message) {
+        this.levelMenu = List.copyOf(levelMenu);
+        this.currentLevelNumber = currentLevelNumber;
+        if (!message.isEmpty()) {
+            this.menuMessage = message;
+            this.menuMessageTime = System.currentTimeMillis();
+        }
+        notifyObservers();
+    }
+
+    public synchronized List<LevelMenuEntryState> getLevelMenu() {
+        return levelMenu;
+    }
+
+    public synchronized int getCurrentLevelNumber() {
+        return currentLevelNumber;
+    }
+
+    /** The server's last menu message, or "" once it is older than the given age. */
+    public synchronized String getMenuMessage(long maxAgeMillis) {
+        return System.currentTimeMillis() - menuMessageTime <= maxAgeMillis ? menuMessage : "";
     }
 
     public synchronized void updateHealth(int player1Health, int player2Health) {

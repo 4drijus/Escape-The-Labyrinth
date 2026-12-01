@@ -26,6 +26,11 @@ public class GameState {
     private List<LiftState> lifts = new ArrayList<>();
     private LeverState lever;
 
+    // Level menu (Proxy pattern on the server). Replaced as a whole, never edited in place.
+    private volatile List<LevelMenuEntryState> levelMenu = List.of();
+    private volatile int currentLevelNumber = 1;
+    private volatile String menuMessage = "";
+
 
     private GameState() {
         player1 = new Player(1, 500, 480);
@@ -128,5 +133,23 @@ public class GameState {
 
     public void setLever(LeverState lever) {
         this.lever = lever;
+    }
+
+    public List<LevelMenuEntryState> getLevelMenu() {
+        return levelMenu;
+    }
+
+    public int getCurrentLevelNumber() {
+        return currentLevelNumber;
+    }
+
+    public String getMenuMessage() {
+        return menuMessage;
+    }
+
+    public void setLevelMenu(List<LevelMenuEntryState> levelMenu, int currentLevelNumber, String menuMessage) {
+        this.levelMenu = List.copyOf(levelMenu);
+        this.currentLevelNumber = currentLevelNumber;
+        this.menuMessage = menuMessage == null ? "" : menuMessage;
     }
 }

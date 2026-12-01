@@ -14,6 +14,7 @@ import lt.escape.labyrinth.shared.PressurePlateState;
 import lt.escape.labyrinth.shared.ExitState;
 import lt.escape.labyrinth.shared.LeverState;
 import lt.escape.labyrinth.shared.LiftState;
+import lt.escape.labyrinth.shared.LevelMenuEntryState;
 
 import java.io.IOException;
 import java.io.PrintWriter;
@@ -27,6 +28,7 @@ public class ClientHandler implements Runnable {
     private final int playerId;
     private final GameWorld world;
     private final GameState gameState;
+    private static final String SELECT_LEVEL = "SELECT_LEVEL:";
 
     private PrintWriter output;
     private BufferedReader input;
@@ -52,6 +54,10 @@ public class ClientHandler implements Runnable {
             String message;
 
             while ((message = input.readLine()) != null) {
+                if (message.startsWith(SELECT_LEVEL)) {
+                    handleSelectLevel(message.substring(SELECT_LEVEL.length()));
+                    continue;
+                }
                 try {
                     PlayerCommand command = PlayerCommand.valueOf(message);
                     System.out.println("Player " + playerId + " sent command: " + command);
@@ -69,6 +75,17 @@ public class ClientHandler implements Runnable {
 
     private void handleCommand(PlayerCommand command) {
         world.applyCommand(playerId, command);
+    }
+
+    /** "SELECT_LEVEL:3" from the level menu. Whether the level may be opened is decided by its proxy. */
+    private void handleSelectLevel(String number) {
+        try {
+            int level = Integer.parseInt(number.trim());
+            System.out.println("Player " + playerId + " picked level " + level + " in the menu");
+            world.requestLevel(playerId, level);
+        } catch (NumberFormatException e) {
+            System.out.println("Bad level number from Player " + playerId + ": " + number);
+        }
     }
 
     /**
@@ -158,6 +175,35 @@ public class ClientHandler implements Runnable {
         }
 
         output.println(message);
+        sendLevelMenu();
+    }
+
+    /**
+     * MENU:current|message|1,Cave,Easy,true,true;2,Plains,Easy,false,false;...
+     * Each row: number, name, difficulty, unlocked, loaded (already built by its proxy).
+     */
+    private void sendLevelMenu() {
+        StringBuilder message = new StringBuilder("MENU:");
+        message.append(gameState.getCurrentLevelNumber());
+        message.append("|").append(clean(gameState.getMenuMessage())).append("|");
+        List<LevelMenuEntryState> rows = gameState.getLevelMenu();
+        for (int i = 0; i < rows.size(); i++) {
+            if (i > 0) {
+                message.append(";");
+            }
+            LevelMenuEntryState row = rows.get(i);
+            message.append(row.number()).append(",")
+                    .append(clean(row.name())).append(",")
+                    .append(clean(row.difficulty())).append(",")
+                    .append(row.unlocked()).append(",")
+                    .append(row.loaded());
+        }
+        output.println(message);
+    }
+
+    /** Keeps the separators of the MENU line out of free text. */
+    private static String clean(String text) {
+        return text.replaceAll("[|;,\r\n]", " ");
     }
 
     public void sendGameState() {
