@@ -3,6 +3,7 @@ package lt.escape.labyrinth.server.engine;
 import lt.escape.labyrinth.server.enemy.Bullet;
 import lt.escape.labyrinth.server.enemy.Enemy;
 import lt.escape.labyrinth.server.enemy.SpikyBush;
+import lt.escape.labyrinth.server.enemy.Turret;
 import lt.escape.labyrinth.server.level.Level;
 import lt.escape.labyrinth.server.world.Wall;
 import lt.escape.labyrinth.shared.Player;
@@ -11,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
+import java.util.function.Predicate;
 
 import static lt.escape.labyrinth.server.GameConstants.BULLET_SIZE;
 
@@ -18,6 +20,8 @@ import static lt.escape.labyrinth.server.GameConstants.BULLET_SIZE;
  * SUBSYSTEM: everything that hurts. Moves the enemies (each through its own
  * Strategy), collects the bullets they fire, flies the bullets (walls stop
  * them, players get hit), and applies contact damage from spiky bushes.
+ * ITERATOR's aggregate and client for reloading: turrets(condition) hands out
+ * a TurretIterator over the enemies, and update() reloads the turrets it selects.
  */
 final class EnemySystem {
 
@@ -41,8 +45,16 @@ final class EnemySystem {
             bullets.addAll(enemy.update(players, walls, deltaTime));
         }
 
+        // Iterator: select the turrets that fired their whole magazine and reload them.
+        turrets(Turret::isOutOfAmmo).forEach(Turret::reload);
+
         updateBullets(players, deltaTime);
         applyContactDamage(players);
+    }
+
+    /** Only the turrets that pass the condition, e.g. turrets(Turret::isOutOfAmmo). */
+    Iterable<Turret> turrets(Predicate<Turret> condition) {
+        return () -> new TurretIterator(enemies, condition);
     }
 
     private void updateBullets(List<Player> players, double deltaTime) {
