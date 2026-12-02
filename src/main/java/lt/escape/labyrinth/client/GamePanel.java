@@ -21,6 +21,11 @@ import lt.escape.labyrinth.client.scene.DecorationFlyweightFactory;
 import lt.escape.labyrinth.client.scene.DecorationGroup;
 import lt.escape.labyrinth.client.scene.DecorationSprite;
 import lt.escape.labyrinth.client.scene.SceneDecoration;
+import lt.escape.labyrinth.client.validation.NameCharacterHandler;
+import lt.escape.labyrinth.client.validation.NameControlCharacterHandler;
+import lt.escape.labyrinth.client.validation.NameLengthHandler;
+import lt.escape.labyrinth.client.validation.NameReservedWordHandler;
+import lt.escape.labyrinth.client.validation.NameValidationHandler;
 import lt.escape.labyrinth.shared.BulletState;
 import lt.escape.labyrinth.shared.ButtonState;
 import lt.escape.labyrinth.shared.DoorState;
@@ -40,6 +45,7 @@ public class GamePanel extends JPanel implements IObserver {
     private final Timer gameTimer;
     private final SceneDecoration decorations = createDecorations();
     private final LevelMenuView levelMenu = new LevelMenuView();
+    private final NameValidationHandler nameValidationChain = createNameValidationChain();
 
     private final PlayerRenderer[] playerRenderers = {
         createPlayerRenderer(),
@@ -135,7 +141,6 @@ public class GamePanel extends JPanel implements IObserver {
         //root.remove(singleRock);
         //leftCluster.setPosition(170, 110);
 
-        
         System.out.println(
                 "Same flyweight: " + (rock == factory.getRock())
         );
@@ -316,16 +321,13 @@ public class GamePanel extends JPanel implements IObserver {
     }
 
     private void editPlayerName() {
-        System.out.println(
-                "N action, playerId = " + networkClient.getPlayerId()
-        );
         int index = networkClient.getPlayerId() - 1;
 
         if (index < 0 || index >= playerRenderers.length) {
             return;
         }
 
-        // stop movement before the dialog takes keyboard focus.
+        // Stop movement before the dialog takes keyboard focus.
         networkClient.sendCommand(PlayerCommand.STOP);
 
         String enteredName = JOptionPane.showInputDialog(
@@ -337,25 +339,33 @@ public class GamePanel extends JPanel implements IObserver {
 
         requestFocusInWindow();
 
-        // cancel keeps the current renderer unchanged.
+        // Cancel keeps the current renderer unchanged.
         if (enteredName == null) {
             return;
         }
 
         String name = enteredName.strip();
 
-        if (name.length() > 20) {
-            JOptionPane.showMessageDialog(
-                    this,
-                    "The name must contain no more than 20 characters."
-            );
-            requestFocusInWindow();
-            return;
+        // Empty input removes the name; non-empty input is validated.
+        if (!name.isEmpty()) {
+            String error = nameValidationChain.validate(name);
+
+            if (error != null) {
+                JOptionPane.showMessageDialog(
+                        this,
+                        error,
+                        "Invalid name",
+                        JOptionPane.WARNING_MESSAGE
+                );
+
+                requestFocusInWindow();
+                return;
+            }
         }
 
         PlayerRenderer current = playerRenderers[index];
 
-        // remove the previous name layer before replacing it.
+        // Remove the previous name layer before replacing it.
         if (current instanceof NameEffect nameEffect) {
             current = nameEffect.unwrap();
         }
@@ -363,11 +373,22 @@ public class GamePanel extends JPanel implements IObserver {
         if (name.isEmpty()) {
             playerRenderers[index] = current;
         } else {
-            // add a new decorator object at runtime.
+            // Add a new decorator object at runtime.
             playerRenderers[index] = new NameEffect(current, name);
         }
 
         repaint();
+    }
+
+    private static NameValidationHandler createNameValidationChain() {
+        NameValidationHandler first = new NameLengthHandler();
+
+        first
+                .setNext(new NameControlCharacterHandler())
+                .setNext(new NameCharacterHandler())
+                .setNext(new NameReservedWordHandler());
+
+        return first;
     }
 
     private Color colorFor(TileState tile) {
