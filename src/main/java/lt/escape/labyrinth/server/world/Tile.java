@@ -1,16 +1,17 @@
 package lt.escape.labyrinth.server.world;
 
 import lt.escape.labyrinth.server.GameConstants;
+import lt.escape.labyrinth.server.world.visitor.TileVisitor;
 import lt.escape.labyrinth.shared.Player;
 
 /**
  * Base class for fixed level terrain: walls, bushes, puddles. Unlike
  * Enemy/Bullet, tiles never move on their own.
  *
- * onPlayerContact() is polymorphic on purpose: GameServer can iterate
- * one List<Tile> and call onPlayerContact() on whichever ones a player
- * is touching, without an instanceof chain for puddle colors. Wall and
- * Bush simply don't override it (no effect on contact).
+ * VISITOR pattern -- Element. Tiles only hold their data; what the game
+ * does with them (contact effects, what the client draws, hiding from
+ * turrets, the level report) lives in TileVisitor classes. Each subclass
+ * implements accept() by calling its own visit method.
  */
 public abstract class Tile extends GameObject {
     protected Tile(double positionX, double positionY, double width, double height) {
@@ -23,7 +24,6 @@ public abstract class Tile extends GameObject {
                 GameConstants.PLAYER_WIDTH, GameConstants.PLAYER_HEIGHT);
     }
 
-    /** No-op by default (Wall, Bush); puddle subclasses override this. */
-    public void onPlayerContact(Player player) {
-    }
+    /** Double dispatch: calls the visit method for this tile's concrete class. */
+    public abstract <R> R accept(TileVisitor<R> visitor);
 }

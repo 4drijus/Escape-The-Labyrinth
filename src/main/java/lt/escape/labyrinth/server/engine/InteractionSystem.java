@@ -8,6 +8,8 @@ import lt.escape.labyrinth.server.level.Level;
 import lt.escape.labyrinth.server.world.Lift;
 import lt.escape.labyrinth.server.world.Potion;
 import lt.escape.labyrinth.server.world.Tile;
+import lt.escape.labyrinth.server.world.visitor.PlayerContactVisitor;
+import lt.escape.labyrinth.server.world.visitor.TileReportVisitor;
 import lt.escape.labyrinth.shared.Player;
 
 import java.util.ArrayList;
@@ -51,6 +53,7 @@ final class InteractionSystem {
         occupied = new boolean[switches.size()];
 
         tiles = level.getTiles();
+        System.out.print(TileReportVisitor.report(tiles)); // Visitor: describe the level's terrain
         lifts = level.getLifts();
         potions = level.getPotions();
     }
@@ -96,12 +99,13 @@ final class InteractionSystem {
         return door;
     }
 
-    /** Puddles and bushes -- whatever each Tile's onPlayerContact() does. */
+    /** Puddles and bushes -- Visitor: PlayerContactVisitor decides what touching each tile does. */
     private void applyTileEffects(List<Player> players) {
-        for (Tile tile : tiles) {
-            for (Player player : players) {
+        for (Player player : players) {
+            PlayerContactVisitor contact = new PlayerContactVisitor(player);
+            for (Tile tile : tiles) {
                 if (tile.isTouching(player)) {
-                    tile.onPlayerContact(player);
+                    tile.accept(contact);
                 }
             }
         }

@@ -1,8 +1,11 @@
 package lt.escape.labyrinth.server.world;
 
-import lt.escape.labyrinth.shared.Player;
+import lt.escape.labyrinth.server.world.visitor.TileVisitor;
 
-/** "Juoda bala žalinga abiejiems žaidėjams" -- harmful to both players, no exceptions. */
+/**
+ * "Juoda bala žalinga abiejiems žaidėjams" -- harmful to both players, no exceptions.
+ * What the puddle does to a player is in PlayerContactVisitor.
+ */
 public class BlackPuddle extends Tile {
     private final int damageAmount;
 
@@ -11,8 +14,12 @@ public class BlackPuddle extends Tile {
         this.damageAmount = damageAmount;
     }
 
+    public int getDamageAmount() {
+        return damageAmount;
+    }
+
     @Override
-    public void onPlayerContact(Player player) {
-        player.takeDamage(damageAmount);
+    public <R> R accept(TileVisitor<R> visitor) {
+        return visitor.visitBlackPuddle(this);
     }
 }

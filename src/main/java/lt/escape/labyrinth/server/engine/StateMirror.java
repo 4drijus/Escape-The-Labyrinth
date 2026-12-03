@@ -6,13 +6,10 @@ import lt.escape.labyrinth.server.enemy.Turret;
 import lt.escape.labyrinth.server.interactive.Door;
 import lt.escape.labyrinth.server.interactive.Lever;
 import lt.escape.labyrinth.server.level.Level;
-import lt.escape.labyrinth.server.world.BlackPuddle;
-import lt.escape.labyrinth.server.world.BluePuddle;
-import lt.escape.labyrinth.server.world.Bush;
 import lt.escape.labyrinth.server.world.Lift;
-import lt.escape.labyrinth.server.world.RedPuddle;
 import lt.escape.labyrinth.server.world.Tile;
 import lt.escape.labyrinth.server.world.Wall;
+import lt.escape.labyrinth.server.world.visitor.TileTypeVisitor;
 import lt.escape.labyrinth.shared.BulletState;
 import lt.escape.labyrinth.shared.ButtonState;
 import lt.escape.labyrinth.shared.DoorState;
@@ -23,7 +20,6 @@ import lt.escape.labyrinth.shared.LeverState;
 import lt.escape.labyrinth.shared.LiftState;
 import lt.escape.labyrinth.shared.PressurePlateState;
 import lt.escape.labyrinth.shared.TileState;
-import lt.escape.labyrinth.shared.TileType;
 import lt.escape.labyrinth.shared.WallState;
 
 import java.util.ArrayList;
@@ -55,7 +51,7 @@ final class StateMirror {
 
         List<TileState> tiles = new ArrayList<>();
         for (Tile tile : level.getTiles()) {
-            tiles.add(new TileState(tileTypeOf(tile), tile.getPositionX(), tile.getPositionY(), tile.getWidth(), tile.getHeight()));
+            tiles.add(new TileState(tile.accept(TileTypeVisitor.INSTANCE), tile.getPositionX(), tile.getPositionY(), tile.getWidth(), tile.getHeight()));
         }
         state.setTiles(tiles);
 
@@ -116,21 +112,5 @@ final class StateMirror {
         if (lever != null && state.getLever() != null) {
             state.getLever().setOn(lever.getState());
         }
-    }
-
-    private TileType tileTypeOf(Tile tile) {
-        if (tile instanceof BluePuddle) {
-            return TileType.BLUE_PUDDLE;
-        }
-        if (tile instanceof RedPuddle) {
-            return TileType.RED_PUDDLE;
-        }
-        if (tile instanceof BlackPuddle) {
-            return TileType.BLACK_PUDDLE;
-        }
-        if (tile instanceof Bush) {
-            return TileType.BUSH;
-        }
-        throw new IllegalArgumentException("Unknown tile type: " + tile.getClass());
     }
 }

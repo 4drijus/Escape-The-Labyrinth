@@ -5,7 +5,9 @@ import lt.escape.labyrinth.server.enemy.Enemy;
 import lt.escape.labyrinth.server.enemy.SpikyBush;
 import lt.escape.labyrinth.server.enemy.Turret;
 import lt.escape.labyrinth.server.level.Level;
+import lt.escape.labyrinth.server.world.Tile;
 import lt.escape.labyrinth.server.world.Wall;
+import lt.escape.labyrinth.server.world.visitor.HidingVisitor;
 import lt.escape.labyrinth.shared.Player;
 
 import java.util.ArrayList;
@@ -28,6 +30,7 @@ final class EnemySystem {
     private final List<Enemy> enemies = new ArrayList<>();
     private final List<Bullet> bullets = new ArrayList<>();
     private List<Wall> walls = List.of();
+    private List<Tile> tiles = List.of();
     private double levelWidth;
     private double levelHeight;
 
@@ -36,13 +39,17 @@ final class EnemySystem {
         enemies.addAll(level.getEnemies());
         bullets.clear();
         walls = level.getWalls();
+        tiles = level.getTiles();
         levelWidth = level.getWidth();
         levelHeight = level.getHeight();
     }
 
     void update(List<Player> players, double deltaTime) {
+        // Visitor: players hiding in a bush are left out, so turrets don't aim at them
+        // and chasers don't follow them. Bullets already flying can still hit anyone.
+        List<Player> visible = visiblePlayers(players);
         for (Enemy enemy : enemies) {
-            bullets.addAll(enemy.update(players, walls, deltaTime));
+            bullets.addAll(enemy.update(visible, walls, deltaTime));
         }
 
         // Iterator: select the turrets that fired their whole magazine and reload them.
@@ -50,6 +57,16 @@ final class EnemySystem {
 
         updateBullets(players, deltaTime);
         applyContactDamage(players);
+    }
+
+    private List<Player> visiblePlayers(List<Player> players) {
+        List<Player> visible = new ArrayList<>(players.size());
+        for (Player player : players) {
+            if (!HidingVisitor.isHidden(player, tiles)) {
+                visible.add(player);
+            }
+        }
+        return visible;
     }
 
     /** Only the turrets that pass the condition, e.g. turrets(Turret::isOutOfAmmo). */
