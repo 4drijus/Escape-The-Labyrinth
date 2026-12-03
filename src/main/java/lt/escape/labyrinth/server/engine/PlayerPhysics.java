@@ -13,8 +13,9 @@ import lt.escape.labyrinth.server.collision.WallCollisionAdapter;
 import lt.escape.labyrinth.server.level.Level;
 import lt.escape.labyrinth.server.world.Lift;
 import lt.escape.labyrinth.server.world.Wall;
-import lt.escape.labyrinth.shared.PlayerCommand;
 import lt.escape.labyrinth.shared.Player;
+import lt.escape.labyrinth.shared.PlayerCommand;
+import lt.escape.labyrinth.shared.StateManager;
 
 /**
  * SUBSYSTEM: how players move. Turns commands into velocities, applies gravity,
@@ -26,6 +27,7 @@ final class PlayerPhysics {
 
     private static final double GRAVITY = 0.5;
 
+    private final StateManager stateManager = StateManager.getInstance();
     private List<CollisionObstacle> obstacles = List.of();
     private double levelWidth;
 
@@ -62,19 +64,19 @@ final class PlayerPhysics {
             player.setY(y);
             player.setVelocityX(0);
             player.setVelocityY(0);
-            player.updateMovementState();
+            stateManager.updateAfterPhysics(player);
         }
     }
 
     void applyCommand(Player player, PlayerCommand command) {
-        player.applyMovementCommand(command);
+        stateManager.handleCommand(player, command);
     }
 
     void update(Player player) {
         synchronized (player) {
             moveHorizontally(player);
             moveVertically(player);
-            player.updateMovementState();
+            stateManager.updateAfterPhysics(player);
         }
     }
 

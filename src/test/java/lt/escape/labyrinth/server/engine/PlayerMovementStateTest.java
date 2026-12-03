@@ -36,11 +36,15 @@ public class PlayerMovementStateTest {
         check(!groundedState.isAllowed(PlayerCommand.SAVE), "save is not a movement command");
         check(!groundedState.isAllowed(PlayerCommand.LOAD), "load is not a movement command");
 
-        player.applyMovementCommand(PlayerCommand.JUMP);
+        PlayerPhysics physics = new PlayerPhysics();
+        physics.applyCommand(player, PlayerCommand.JUMP);
         MovementState airborneState = player.getMovementState();
         check(airborneState.isAllowed(PlayerCommand.LEFT), "airborne horizontal command");
         check(airborneState.isAllowed(PlayerCommand.STOP), "airborne stop command");
         check(!airborneState.isAllowed(PlayerCommand.JUMP), "airborne jump command");
+        double jumpVelocity = player.getVelocityY();
+        physics.applyCommand(player, PlayerCommand.JUMP);
+        check(player.getVelocityY() == jumpVelocity, "mediator rejects a disallowed command");
     }
 
     private static void testJumpAndLanding() {
@@ -135,10 +139,12 @@ public class PlayerMovementStateTest {
         Player groundedSaved = grounded.copy();
         physics.applyCommand(player, PlayerCommand.RIGHT);
         player.restoreFrom(groundedSaved);
+        physics.update(player);
         checkState(player, RunningState.class);
         Player runningSaved = player.copy();
         physics.applyCommand(player, PlayerCommand.STOP);
         player.restoreFrom(runningSaved);
+        physics.update(player);
         checkState(player, IdleState.class);
         physics.applyCommand(player, PlayerCommand.JUMP);
         checkState(player, RisingState.class);

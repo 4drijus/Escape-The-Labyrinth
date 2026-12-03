@@ -13,7 +13,6 @@ public class Player implements Prototype<Player> {
 
     private boolean onGround;
     private MovementState movementState = IdleState.INSTANCE;
-    private final StateManager stateManager = StateManager.INSTANCE;
 
     private int health;
 
@@ -58,11 +57,7 @@ public class Player implements Prototype<Player> {
         return movementState;
     }
 
-    public synchronized void applyMovementCommand(PlayerCommand command) {
-        if (!movementState.isAllowed(command)) {
-            return;
-        }
-
+    synchronized void applyAcceptedCommand(PlayerCommand command) {
         switch (command) {
             case LEFT -> velocityX = -MOVE_SPEED;
             case RIGHT -> velocityX = MOVE_SPEED;
@@ -75,11 +70,10 @@ public class Player implements Prototype<Player> {
                 return;
             }
         }
-        updateMovementState();
     }
 
-    public synchronized void updateMovementState() {
-        movementState = stateManager.nextState(this);
+    synchronized void setMovementState(MovementState movementState) {
+        this.movementState = movementState;
     }
 
     public int getHealth() {
@@ -153,7 +147,6 @@ public class Player implements Prototype<Player> {
         this.movementState = saved.movementState;
         this.health = saved.health;
         this.invulnerableUntil = saved.invulnerableUntil;
-        updateMovementState();
     }
 
 }
