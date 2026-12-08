@@ -28,3 +28,13 @@ if ($LASTEXITCODE -eq 0) { java -cp target\movement-tests lt.escape.labyrinth.se
 ```
 
 This standalone test is not automatically run by `mvn test`.
+
+## In-game console
+
+Press `` ` `` in a client window to open its console; `` ` `` or Esc closes it.
+Commands act on that client's own player, e.g. `+right` / `-right`, `+jump`,
+`right 40`, `wait 60`, `repeat 3 { +jump; wait 40 }`. Type `help` for the full list.
+
+Every line runs on its own thread, so `wait` never freezes the game, and
+`repeat 10 { +jump; wait 40 }` followed by `right 100` does both at once.
+`cancel` stops everything still running.
