@@ -163,14 +163,31 @@ public class GameWorld {
         gameLoopTasks.add(task);
     }
 
+    /**
+     * MEMENTO: wide interface. The real memento -- private, so only this
+     * class can read the saved state. Remembers which GameWorld made it.
+     */
+    private static final class Snapshot implements GameMemento {
+        private final GameWorld owner;
+        private final Checkpoint state;
+
+        private Snapshot(GameWorld owner, Checkpoint state) {
+            this.owner = owner;
+            this.state = state;
+        }
+    }
+
     /** MEMENTO: the whole game as it is right now. Call on the game loop thread. */
     public GameMemento createMemento() {
-        return new GameMemento(snapshot());
+        return new Snapshot(this, snapshot());
     }
 
     /** MEMENTO: puts the game back exactly as it was when the memento was made. Call on the game loop thread. */
     public void restore(GameMemento memento) {
-        Checkpoint saved = memento.state().copy(); // the memento can be restored again later
+        if (!(memento instanceof Snapshot snapshot) || snapshot.owner != this) {
+            throw new IllegalArgumentException("this memento was not made by this game");
+        }
+        Checkpoint saved = snapshot.state.copy(); // the memento can be restored again later
         apply(saved);
         // Unlike F9, a memento restores the moment exactly -- walking speed included.
         state.getPlayer1().setVelocityX(saved.getPlayer1().getVelocityX());

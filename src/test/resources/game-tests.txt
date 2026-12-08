@@ -50,6 +50,19 @@ test restore brings back health and position
     p1 expect health == 3
     p1 expect x == 50
 
+test rewind and take another way past the spiky bush
+    p1 right 61               # between the two low platforms
+    p1 snapshot fork
+    p1 right 50               # way 1: along the floor, into the spiky bush
+    p1 expect health < 3
+    p1 restore fork           # rewind to the fork
+    p1 expect health == 3
+    p1 expect x < 300
+    p1 +jump                  # way 2: over the middle platform and the block
+    p1 right 110
+    p1 expect health == 3
+    p1 expect x > 600
+
 test F5 / F9 checkpoint still works
     p1 right 20               # to x 130
     p1 save
