@@ -1,0 +1,98 @@
+# Escape the Labyrinth -- gameplay test suite
+#
+# Run GameTestRunner (src/test/java/lt/escape/labyrinth). It starts its own
+# server and two clients, takes the snapshot "start", and restores it before
+# every test -- so each test starts at the beginning of level 1.
+#
+# A test is "test <name>" followed by console commands for one player:
+#   p1 <command>   runs in player 1's console,   p2 <command>   in player 2's.
+# They're the in-game console's commands (press ` in the game, "help" lists
+# them). "wait 60" waits 60 server ticks, about a second. A test fails at
+# the first command that fails -- usually an "expect" that isn't true.
+#
+# Level 1, the cave: player 1 starts at x 50, player 2 at x 105, both on the
+# floor (y 480). Walking moves 4 px per tick.
+
+test walking moves only that player
+    p1 right 30
+    p1 expect x > 150
+    p1 expect x < 190
+    p2 expect x == 105
+
+test +right keeps walking until -right
+    p2 +right
+    p2 wait 20
+    p2 expect x > 170
+    p2 -right
+    p2 wait 10
+    p2 expect x < 205         # it really stopped
+
+test the left wall stops you
+    p1 left 30
+    p1 expect x == 20
+
+test a jump goes up and lands again
+    p1 +jump
+    p1 wait 8
+    p1 expect y < 440
+    p1 wait 60
+    p1 expect y == 480
+
+test the spiky bush hurts
+    p1 right 105              # into the spiky bush at x 475
+    p1 expect health < 3
+    p1 left 30                # and away again
+
+test restore brings back health and position
+    p1 right 105
+    p1 expect health < 3
+    p1 restore start
+    p1 expect health == 3
+    p1 expect x == 50
+
+test F5 / F9 checkpoint still works
+    p1 right 20               # to x 130
+    p1 save
+    p1 wait 2
+    p1 right 40               # walk away
+    p1 expect x > 250
+    p1 load
+    p1 wait 3
+    p1 expect x == 130
+
+test the pressure plate holds the door open
+    p2 right 47               # between the two low platforms
+    p2 +jump                  # jump and walk right: onto the middle platform,
+    p2 right 110              # down onto the block over the bush, on to the plate
+    p2 expect door open
+    p2 left 20                # off the plate
+    p2 expect door closed
+
+test a snapshot remembers the door
+    p2 right 47
+    p2 +jump
+    p2 right 110
+    p2 snapshot on-plate
+    p2 left 20
+    p2 expect door closed
+    p2 restore on-plate
+    p2 expect door open
+    p2 expect x > 640
+
+test both players finish level 1
+    p2 right 47               # player 2 holds the door open on the plate
+    p2 +jump
+    p2 right 110
+    p1 right 61               # player 1 goes the same way, through the door,
+    p1 +jump                  # over the button (it unlocks the door for good)
+    p1 right 158              # and into the exit
+    p2 right 48               # player 2 follows -- both in the exit
+    p1 wait 30
+    p1 expect level 2
+    p2 expect level 2
+    p1 snapshot level-2
+
+test level 2 puts the players at their start
+    p1 restore level-2        # saved by the test before
+    p1 expect level 2
+    p1 expect x == 500

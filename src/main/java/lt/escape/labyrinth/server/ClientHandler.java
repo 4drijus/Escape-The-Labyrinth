@@ -27,15 +27,17 @@ public class ClientHandler implements Runnable {
     private final int playerId;
     private final GameWorld world;
     private final GameState gameState;
+    private final Snapshots snapshots;
 
     private PrintWriter output;
     private BufferedReader input;
 
-    public ClientHandler(Socket socket, int playerId, GameWorld world) {
+    public ClientHandler(Socket socket, int playerId, GameWorld world, Snapshots snapshots) {
         this.socket = socket;
         this.playerId = playerId;
         this.world = world;
         this.gameState = world.getState();
+        this.snapshots = snapshots;
     }
 
     @Override
@@ -52,6 +54,15 @@ public class ClientHandler implements Runnable {
             String message;
 
             while ((message = input.readLine()) != null) {
+                // The console's "snapshot <name>" / "restore <name>"; the answer comes back as INFO:
+                if (message.startsWith("SNAPSHOT ")) {
+                    snapshots.save(message.substring("SNAPSHOT ".length()).trim(), this::sendInfo);
+                    continue;
+                }
+                if (message.startsWith("RESTORE ")) {
+                    snapshots.restore(message.substring("RESTORE ".length()).trim(), this::sendInfo);
+                    continue;
+                }
                 try {
                     PlayerCommand command = PlayerCommand.valueOf(message);
                     System.out.println("Player " + playerId + " sent command: " + command);
@@ -84,6 +95,8 @@ public class ClientHandler implements Runnable {
         }
 
         StringBuilder message = new StringBuilder("LEVEL:");
+
+        message.append("|NUMBER:").append(world.getLevelNumber());
 
         message.append("|WALLS:");
         List<WallState> walls = gameState.getWalls();
@@ -158,6 +171,13 @@ public class ClientHandler implements Runnable {
         }
 
         output.println(message);
+    }
+
+    /** A short answer for this client only, e.g. "snapshot start saved". */
+    public void sendInfo(String text) {
+        if (output != null) {
+            output.println("INFO:" + text);
+        }
     }
 
     public void sendGameState() {

@@ -13,6 +13,8 @@ import lt.escape.labyrinth.shared.PlayerCommand;
 import lt.escape.labyrinth.shared.PlayerState;
 
 import java.util.List;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 /**
  * FACADE. The one class the rest of the server talks to.
@@ -29,6 +31,9 @@ import java.util.List;
  *
  * It also keeps the Prototype copies: the level template a restart copies,
  * and the checkpoint that SAVE (F5) and LOAD (F9) copy.
+ *
+ * MEMENTO: Originator. createMemento() packs the whole game into a
+ * GameMemento and restore() puts it back; Snapshots keeps them by name.
  */
 public class GameWorld {
 
@@ -51,6 +56,10 @@ public class GameWorld {
     private Checkpoint checkpoint;
     private volatile boolean saveRequested;
     private volatile boolean loadRequested;
+
+    // Work other threads hand to the game loop (see runOnGameLoop), e.g. snapshots.
+    private final Queue<Runnable> gameLoopTasks = new ConcurrentLinkedQueue<>();
+    private boolean restored; // a restore() since the last update() -- the layout may have changed
 
     /** The standard game: Easy on the plains, Medium on the hill, Hard on the tower. */
     public GameWorld(GameState state, InteractiveElementFactory elementFactory) {
@@ -92,6 +101,13 @@ public class GameWorld {
         if (loadRequested) {
             loadRequested = false;
             layoutChanged = loadCheckpoint();
+        }
+        for (Runnable task; (task = gameLoopTasks.poll()) != null; ) {
+            task.run();
+        }
+        if (restored) {
+            restored = false;
+            layoutChanged = true;
         }
 
         PlayerState player1 = state.getPlayer1();
@@ -138,6 +154,30 @@ public class GameWorld {
         }
     }
 
+    /**
+     * Runs the task at the start of the next update(), on the game loop
+     * thread -- for anything that reads or replaces the whole game, like
+     * createMemento() and restore().
+     */
+    public void runOnGameLoop(Runnable task) {
+        gameLoopTasks.add(task);
+    }
+
+    /** MEMENTO: the whole game as it is right now. Call on the game loop thread. */
+    public GameMemento createMemento() {
+        return new GameMemento(snapshot());
+    }
+
+    /** MEMENTO: puts the game back exactly as it was when the memento was made. Call on the game loop thread. */
+    public void restore(GameMemento memento) {
+        Checkpoint saved = memento.state().copy(); // the memento can be restored again later
+        apply(saved);
+        // Unlike F9, a memento restores the moment exactly -- walking speed included.
+        state.getPlayer1().setVelocityX(saved.getPlayer1().getVelocityX());
+        state.getPlayer2().setVelocityX(saved.getPlayer2().getVelocityX());
+        restored = true;
+    }
+
     /** What the clients should be shown. Read-only for callers. */
     public GameState getState() {
         return state;
@@ -159,9 +199,14 @@ public class GameWorld {
     }
 
     private void saveCheckpoint() {
-        checkpoint = new Checkpoint(levels.number(), currentLevel,
-                state.getPlayer1(), state.getPlayer2(), enemies.getBullets()).copy();
+        checkpoint = snapshot();
         System.out.println("Checkpoint saved");
+    }
+
+    /** Prototype: an independent copy of the whole game right now. */
+    private Checkpoint snapshot() {
+        return new Checkpoint(levels.number(), currentLevel,
+                state.getPlayer1(), state.getPlayer2(), enemies.getBullets()).copy();
     }
 
     /** @return true if a checkpoint was loaded. */
@@ -170,7 +215,13 @@ public class GameWorld {
             System.out.println("No checkpoint saved yet");
             return false;
         }
-        Checkpoint saved = checkpoint.copy();
+        apply(checkpoint.copy());
+        System.out.println("Checkpoint loaded");
+        return true;
+    }
+
+    /** Plays the saved game from here on -- shared by F9 and restore(). */
+    private void apply(Checkpoint saved) {
         if (saved.getLevelNumber() != levels.number()) {
             levelTemplate = levels.jumpTo(saved.getLevelNumber()); // restarts go back to that level's start
         }
@@ -179,8 +230,6 @@ public class GameWorld {
         state.getPlayer2().restoreFrom(saved.getPlayer2());
         enemies.addBullets(saved.getBullets());
         interactions.resumeSwitches(List.of(state.getPlayer1(), state.getPlayer2()));
-        System.out.println("Checkpoint loaded");
-        return true;
     }
 
     /**

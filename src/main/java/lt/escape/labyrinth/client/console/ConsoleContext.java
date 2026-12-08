@@ -5,7 +5,10 @@ import lt.escape.labyrinth.shared.PlayerCommand;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 
@@ -14,13 +17,12 @@ import java.util.function.IntConsumer;
  * connection, so every command moves this client's own player -- and
  * where their output goes.
  *
- * Waiting is passed in, so something other than the live console (a test
- * runner, say) can decide what "wait 60" means.
+ * Waiting is passed in, so something other than the live console can
+ * decide what "wait 60" means. The live console counts the server's ticks.
  */
 public final class ConsoleContext {
 
-    /** Same frame time as the server's game loop. */
-    private static final long TICK_MILLIS = 16;
+    private static final int ANSWER_TIMEOUT_SECONDS = 3;
 
     private final NetworkClient client;
     private final Consumer<String> output;
@@ -37,9 +39,9 @@ public final class ConsoleContext {
         this.waitTicks = waitTicks;
     }
 
-    /** For the in-game console: waiting means sleeping while the server's game loop runs. */
+    /** The normal console: "wait 60" waits until the server has run 60 ticks. */
     public static ConsoleContext live(NetworkClient client, Consumer<String> output, Runnable clearScreen) {
-        return new ConsoleContext(client, output, clearScreen, ConsoleContext::sleepTicks);
+        return new ConsoleContext(client, output, clearScreen, ticks -> awaitTicks(client, ticks));
     }
 
     NetworkClient client() {
@@ -74,6 +76,38 @@ public final class ConsoleContext {
         send(PlayerCommand.STOP);
     }
 
+    /** After a restore the server decides who's walking, so the console's held keys no longer apply. */
+    synchronized void forgetHeld() {
+        held.clear();
+    }
+
+    /**
+     * Sends a request and waits for the server's answer that starts with
+     * replyPrefix (e.g. "snapshot start "). Used by snapshot / restore.
+     */
+    String ask(Runnable request, String replyPrefix) {
+        BlockingQueue<String> answers = new LinkedBlockingQueue<>();
+        Consumer<String> listener = info -> {
+            if (info.startsWith(replyPrefix)) {
+                answers.add(info);
+            }
+        };
+        client.addInfoListener(listener);
+        try {
+            request.run();
+            String answer = answers.poll(ANSWER_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            if (answer == null) {
+                throw new CommandFailed("no answer from the server");
+            }
+            return answer;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new CancellationException();
+        } finally {
+            client.removeInfoListener(listener);
+        }
+    }
+
     void waitTicks(int ticks) {
         waitTicks.accept(ticks);
     }
@@ -93,9 +127,9 @@ public final class ConsoleContext {
         }
     }
 
-    private static void sleepTicks(int ticks) {
+    private static void awaitTicks(NetworkClient client, int ticks) {
         try {
-            Thread.sleep(ticks * TICK_MILLIS);
+            client.awaitTicks(ticks);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new CancellationException();

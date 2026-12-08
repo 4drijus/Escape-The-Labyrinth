@@ -12,6 +12,7 @@ final class StatusExpression implements Expression {
         int me = context.client().getPlayerId();
         int other = me == 1 ? 2 : 1;
 
+        context.print("level  " + state.getLevelNumber());
         context.print(describe("you  ", me, state));
         context.print(describe("other", other, state));
 

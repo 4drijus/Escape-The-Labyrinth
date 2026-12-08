@@ -12,9 +12,12 @@ import java.util.List;
  *   script    := statement (';' statement)*
  *   statement := '+' button | '-' button | walk | 'wait' [N]
  *              | 'repeat' N '{' script '}'
+ *              | 'snapshot' NAME | 'restore' NAME | 'expect' check
  *              | 'status' | 'save' | 'load' | 'help' | 'clear'
  *   button    := 'left' | 'right' | 'jump'   ('moveleft' / 'moveright' work too, as in CS:GO)
  *   walk      := ('left' | 'right') N
+ *   check     := ('x' | 'y' | 'health' | 'level') [op] N  |  'door' ('open' | 'closed')
+ *   op        := '<' | '>' | '<=' | '>=' | '==' | '=' | '!='     (none means ==)
  *
  * "+right" holds right until "-right". "right 40" is shorthand for
  * "+right; wait 40; -right" and is built from exactly those three
@@ -78,6 +81,9 @@ public final class CommandParser {
                 tokens.expect("}", "missing '}'");
                 yield new RepeatExpression(times, body);
             }
+            case "snapshot" -> new SnapshotExpression(name(tokens, "snapshot"));
+            case "restore" -> new RestoreExpression(name(tokens, "restore"));
+            case "expect" -> expect(tokens);
             case "status" -> new StatusExpression();
             case "save" -> new CheckpointExpression(PlayerCommand.SAVE);
             case "load" -> new CheckpointExpression(PlayerCommand.LOAD);
@@ -98,6 +104,48 @@ public final class CommandParser {
                 new PressExpression(direction), new WaitExpression(ticks), new ReleaseExpression(direction)));
     }
 
+    private String name(Tokens tokens, String command) {
+        if (!tokens.hasNext() || !isWord(tokens.peek())) {
+            throw new SyntaxError("'" + command + "' needs a name, e.g. " + command + " start");
+        }
+        return tokens.next();
+    }
+
+    private Expression expect(Tokens tokens) {
+        String example = "expect x > 150, expect health 3, expect level 2, expect door open";
+        if (!tokens.hasNext() || !isWord(tokens.peek())) {
+            throw new SyntaxError("expect what? e.g. " + example);
+        }
+        String what = tokens.next();
+        if (what.equals("door")) {
+            String door = tokens.hasNext() ? tokens.next() : "";
+            return switch (door) {
+                case "open" -> new ExpectExpression(ExpectExpression.Subject.DOOR, "==", 0);
+                case "closed" -> new ExpectExpression(ExpectExpression.Subject.DOOR, "!=", 0);
+                default -> throw new SyntaxError("expect door open, or expect door closed");
+            };
+        }
+        ExpectExpression.Subject subject = switch (what) {
+            case "x" -> ExpectExpression.Subject.X;
+            case "y" -> ExpectExpression.Subject.Y;
+            case "health" -> ExpectExpression.Subject.HEALTH;
+            case "level" -> ExpectExpression.Subject.LEVEL;
+            default -> throw new SyntaxError("can't expect '" + what + "' -- use x, y, health, level or door"
+                    + (what.matches("[xy].*[<>=!].*") ? " (put spaces around the comparison: expect x > 150)" : ""));
+        };
+        String operator = "==";
+        if (tokens.hasNext() && List.of("<", ">", "<=", ">=", "==", "=", "!=").contains(tokens.peek())) {
+            operator = tokens.next();
+            if (operator.equals("=")) {
+                operator = "==";
+            }
+        }
+        if (!tokens.hasNext() || !isNumber(tokens.peek()) || tokens.peek().length() > 9) {
+            throw new SyntaxError("'expect " + what + "' needs a number, e.g. " + example);
+        }
+        return new ExpectExpression(subject, operator, Integer.parseInt(tokens.next()));
+    }
+
     private int number(Tokens tokens, String what, int max, String example) {
         if (!tokens.hasNext() || !isNumber(tokens.peek())) {
             throw new SyntaxError("'" + what + "' needs a number, e.g. " + example);
@@ -112,6 +160,10 @@ public final class CommandParser {
 
     private static boolean isNumber(String token) {
         return token.chars().allMatch(Character::isDigit);
+    }
+
+    private static boolean isWord(String token) {
+        return !isNumber(token) && !token.equals(";") && !token.equals("{") && !token.equals("}");
     }
 
     /** Words and numbers, plus ; { } as separate tokens. Lower case, so commands aren't case sensitive. */
