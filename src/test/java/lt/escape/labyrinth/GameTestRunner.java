@@ -1,10 +1,15 @@
 package lt.escape.labyrinth;
 
+import lt.escape.labyrinth.client.Assets;
+import lt.escape.labyrinth.client.GameWindow;
 import lt.escape.labyrinth.client.NetworkClient;
 import lt.escape.labyrinth.client.console.CommandFailed;
 import lt.escape.labyrinth.client.console.CommandParser;
 import lt.escape.labyrinth.client.console.ConsoleContext;
 
+import javax.swing.SwingUtilities;
+import java.awt.GraphicsEnvironment;
+import java.awt.Toolkit;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.ServerSocket;
@@ -12,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -28,6 +34,8 @@ import java.util.List;
  *
  * Run it with no arguments (game-tests.txt from the classpath, or
  * src/test/resources/game-tests.txt), or pass the path of another tests file.
+ * It shows the two test players' game windows while it runs; add
+ * --console-only to just print the results.
  */
 public class GameTestRunner {
 
@@ -35,8 +43,14 @@ public class GameTestRunner {
 
     private record Test(String name, List<Line> lines) { }
 
+    /** The two test players' game windows, so you can see the tests being played; null with --console-only. */
+    private static GameWindow[] windows;
+
     public static void main(String[] args) throws Exception {
-        List<Test> tests = parse(readSuite(args));
+        // Game windows by default; --console-only (or no display at all) just prints the results.
+        boolean watch = !Arrays.asList(args).contains("--console-only") && !GraphicsEnvironment.isHeadless();
+        String[] files = Arrays.stream(args).filter(arg -> !arg.equals("--console-only")).toArray(String[]::new);
+        List<Test> tests = parse(readSuite(files));
         Path serverLog = Files.createTempFile("game-tests-server-", ".log");
         int port = freePort();
         Process server = startServer(port, serverLog);
@@ -48,6 +62,9 @@ public class GameTestRunner {
             NetworkClient player2 = connect(port, server);
             player1.awaitTicks(5); // both clients have the first level by now
             player2.awaitTicks(5);
+            if (watch) {
+                openWindows(player1, player2);
+            }
 
             CommandParser parser = new CommandParser();
             List<String> setupOutput = new ArrayList<>();
@@ -76,6 +93,8 @@ public class GameTestRunner {
         // Fresh contexts, so no key stays held from the test before.
         ConsoleContext[] consoles = {context(player1, output), context(player2, output)};
 
+        showTitle("Test: " + test.name());
+
         Line current = null;
         String failure = null;
         try {
@@ -93,6 +112,10 @@ public class GameTestRunner {
         }
 
         double seconds = (System.nanoTime() - start) / 1e9;
+        if (windows != null) {
+            showTitle((failure == null ? "PASS: " : "FAIL: ") + test.name());
+            pause(1000); // a moment to see how the test ended
+        }
         System.out.printf("  %s  %-52s %5.1f s%n", failure == null ? "PASS" : "FAIL", test.name(), seconds);
         if (failure != null) {
             String where = current == null ? "restore start" : "line " + current.number() + ": p" + current.player() + " " + current.command();
@@ -100,6 +123,39 @@ public class GameTestRunner {
             System.out.println("        " + failure);
         }
         return failure == null;
+    }
+
+    /** The real game windows, on the runner's own two clients -- side by side, player 1 on the left. */
+    private static void openWindows(NetworkClient player1, NetworkClient player2) throws Exception {
+        Assets.load();
+        SwingUtilities.invokeAndWait(() -> {
+            int screenWidth = Toolkit.getDefaultToolkit().getScreenSize().width;
+            windows = new GameWindow[] {new GameWindow(player1), new GameWindow(player2)};
+            for (int i = 0; i < windows.length; i++) {
+                windows[i].setLocation(i * Math.max(0, screenWidth - windows[i].getWidth()), 0);
+                windows[i].setVisible(true);
+            }
+        });
+        pause(1500); // let the windows show the level before the first test
+    }
+
+    private static void showTitle(String text) {
+        if (windows == null) {
+            return;
+        }
+        SwingUtilities.invokeLater(() -> {
+            for (int i = 0; i < windows.length; i++) {
+                windows[i].setTitle(text + "   (player " + (i + 1) + ")");
+            }
+        });
+    }
+
+    private static void pause(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private static ConsoleContext context(NetworkClient client, List<String> output) {

@@ -109,3 +109,49 @@ test level 2 puts the players at their start
     p1 restore level-2        # saved by the test before
     p1 expect level 2
     p1 expect x == 500
+
+# Level 2, the plains: a 50 px step at x 260-360, a spiky bush at x 440, the
+# button at x 200, the door at x 700 and the exit from x 780. Each test starts
+# from the snapshot "level-2"; "p2 left 40" first puts player 2 at the edge
+# of the map (x 0), so the routes start from the same spot every time.
+
+test the plains door blocks player 1
+    p1 restore level-2
+    p1 right 60               # towards the door at x 700
+    p1 expect x == 660        # stopped right in front of it
+    p1 expect door closed
+
+test the button opens the plains door for good
+    p1 restore level-2
+    p2 left 40
+    p2 right 45               # onto the button
+    p2 expect door open
+    p2 left 45                # off it again
+    p2 expect door open       # still open: the button unlocks it for good
+
+test the step stops you until you jump onto it
+    p1 restore level-2
+    p2 left 40
+    p2 +right
+    p2 wait 60                # walks into the step
+    p2 expect x == 220
+    p2 +jump                  # still holding right: up onto the step
+    p2 wait 20
+    p2 -right
+    p2 wait 10
+    p2 expect y == 430        # standing on top of it
+
+test both players finish level 2
+    p1 restore level-2
+    p2 left 40
+    p2 +right
+    p2 wait 60                # over the button (the door unlocks), into the step
+    p2 +jump                  # onto the step
+    p2 wait 39
+    p2 +jump                  # off it, over the spiky bush
+    p2 wait 126               # through the open door, into the exit
+    p2 -right
+    p1 right 75               # player 1 joins -- both in the exit
+    p1 wait 30
+    p1 expect level 3
+    p2 expect level 3
