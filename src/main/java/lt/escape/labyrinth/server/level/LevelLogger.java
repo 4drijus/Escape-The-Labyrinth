@@ -15,6 +15,9 @@ public class LevelLogger {
     private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm:ss");
 
     public static void openWindow(String levelName) {
+        if (java.awt.GraphicsEnvironment.isHeadless()) {
+            return; // no display, e.g. the test suite's server -- nothing to open
+        }
         if (logWindow == null) {
             logWindow = new JFrame("Level Logger - " + levelName);
             logWindow.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);

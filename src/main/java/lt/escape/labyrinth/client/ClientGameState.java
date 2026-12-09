@@ -35,6 +35,7 @@ public class ClientGameState extends ISubject {
     private ExitState exit;
     private LeverState lever; // nullable -- arrives with LEVEL:, on/off every tick
     private List<LiftState> lifts = List.of(); // positions arrive every tick
+    private int levelNumber; // 1-based, arrives with LEVEL:; 0 until then
 
     // Level menu -- arrives with every LEVEL: message (MENU: line).
     private List<LevelMenuEntryState> levelMenu = List.of();
@@ -67,6 +68,14 @@ public class ClientGameState extends ISubject {
 
         this.bullets = bullets;
         notifyObservers();
+    }
+
+    public synchronized void updateLevelNumber(int levelNumber) {
+        this.levelNumber = levelNumber;
+    }
+
+    public synchronized int getLevelNumber() {
+        return levelNumber;
     }
 
     /** Called once, when the LEVEL: message arrives. */

@@ -64,6 +64,8 @@ public final class GameConsole {
             script.interpret(context);
         } catch (CancellationException e) {
             // cancelAll() already reported it
+        } catch (CommandFailed e) {
+            errors.accept(e.getMessage());
         } catch (RuntimeException e) {
             errors.accept("error: " + e);
         }

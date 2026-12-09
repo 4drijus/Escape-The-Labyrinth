@@ -14,11 +14,14 @@ public class GameServer {
     private static final int PORT = 5000;
     private static int nextPlayerId = 1;
     private static GameWorld world;
+    private static Snapshots snapshots;
 
     private static ClientHandler player1Handler;
     private static ClientHandler player2Handler;
 
+    /** Optional first argument: the port (5000 by default) -- the test suite runs its own server -- or "real" (see below). */
     public static void main(String[] args) {
+        int port = args.length > 0 && !args[0].equalsIgnoreCase("real") ? Integer.parseInt(args[0]) : PORT;
         System.out.println("Starting the server");
 
         // Swap NormalElementFactory for TimedElementFactory to get timed doors/buttons in every level.
@@ -31,14 +34,15 @@ public class GameServer {
                 : LevelMenu.Mode.PROXY;
 
         world = new GameWorld(GameState.getInstance(), elementFactory, menuMode);
+        snapshots = new Snapshots(world);
         world.start();
 
         Thread gameThread = new Thread(GameServer::gameLoop);
 
         gameThread.start();
 
-        try (ServerSocket serverSocket = new ServerSocket(PORT)) {
-            System.out.println("Server is listening on port " + PORT);
+        try (ServerSocket serverSocket = new ServerSocket(port)) {
+            System.out.println("Server is listening on port " + port);
             while (true) {
                 Socket clientSocket = serverSocket.accept();
 
@@ -53,7 +57,7 @@ public class GameServer {
 
                 System.out.println("Player " + playerId + " connected: " + clientSocket.getInetAddress());
 
-                ClientHandler clientHandler = new ClientHandler(clientSocket, playerId, world);
+                ClientHandler clientHandler = new ClientHandler(clientSocket, playerId, world, snapshots);
 
                 if (playerId == 1) {
                     player1Handler = clientHandler;

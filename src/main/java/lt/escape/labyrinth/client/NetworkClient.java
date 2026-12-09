@@ -23,6 +23,8 @@ import java.io.InputStreamReader;
 import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 
 public class NetworkClient {
     private Socket socket;
@@ -31,6 +33,13 @@ public class NetworkClient {
     private int playerId;
 
     private final ClientGameState gameState = new ClientGameState();
+
+    // Who wants the server's INFO: answers (e.g. the console waiting for "snapshot start saved").
+    private final List<Consumer<String>> infoListeners = new CopyOnWriteArrayList<>();
+
+    // The server sends one STATE: per game tick, so counting them counts ticks (see awaitTicks).
+    private final Object tickLock = new Object();
+    private long ticksSeen; // guarded by tickLock
 
     public void connect(String host, int port) throws IOException {
         socket = new Socket(host, port);
@@ -72,6 +81,11 @@ public class NetworkClient {
                     processLevelData(message);
                 } else if (message.startsWith("MENU:")) {
                     processLevelMenu(message);
+                } else if (message.startsWith("INFO:")) {
+                    String info = message.substring("INFO:".length());
+                    for (Consumer<String> listener : infoListeners) {
+                        listener.accept(info);
+                    }
                 }
             }
         } catch (IOException e) {
@@ -114,6 +128,28 @@ public class NetworkClient {
         } catch (Exception e) {
             System.out.println("Invalid game state: " + message);
         }
+        synchronized (tickLock) {
+            ticksSeen++;
+            tickLock.notifyAll();
+        }
+    }
+
+    /**
+     * Blocks until the server has run this many more game ticks -- what the
+     * console's "wait" means, so a script stays in step with the game.
+     */
+    public void awaitTicks(int ticks) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 2000 + ticks * 50L; // a tick is about 16 ms
+        synchronized (tickLock) {
+            long target = ticksSeen + ticks;
+            while (ticksSeen < target) {
+                long left = deadline - System.currentTimeMillis();
+                if (left <= 0) {
+                    throw new IllegalStateException("the server stopped sending updates");
+                }
+                tickLock.wait(left);
+            }
+        }
     }
 
     /**
@@ -132,6 +168,10 @@ public class NetworkClient {
             PressurePlateState pressurePlate = parsePressurePlate(sections);
             ExitState exit = parseExit(sections);
 
+            String number = findSection(sections, "NUMBER:");
+            if (!number.isEmpty()) {
+                gameState.updateLevelNumber(Integer.parseInt(number));
+            }
             gameState.updateLevelData(walls, tiles, door, button, pressurePlate, exit);
             gameState.updateLever(parseLever(sections));
         } catch (Exception e) {
@@ -330,6 +370,28 @@ public class NetworkClient {
         if (output != null) {
             output.println(command.name());
         }
+    }
+
+    /** Memento: asks the server to save the whole game under this name. It answers with INFO:. */
+    public void requestSnapshot(String name) {
+        if (output != null) {
+            output.println("SNAPSHOT " + name);
+        }
+    }
+
+    /** Memento: asks the server to put the game back to a saved snapshot. It answers with INFO:. */
+    public void requestRestore(String name) {
+        if (output != null) {
+            output.println("RESTORE " + name);
+        }
+    }
+
+    public void addInfoListener(Consumer<String> listener) {
+        infoListeners.add(listener);
+    }
+
+    public void removeInfoListener(Consumer<String> listener) {
+        infoListeners.remove(listener);
     }
 
 
