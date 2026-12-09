@@ -14,6 +14,7 @@ import lt.escape.labyrinth.shared.PressurePlateState;
 import lt.escape.labyrinth.shared.ExitState;
 import lt.escape.labyrinth.shared.LeverState;
 import lt.escape.labyrinth.shared.LiftState;
+import lt.escape.labyrinth.shared.LevelMenuEntryState;
 
 import java.io.IOException;
 import java.net.Socket;
@@ -68,7 +69,9 @@ public class NetworkClient {
                 if (message.startsWith("STATE:")) {
                     processGameState(message);
                 } else if (message.startsWith("LEVEL:")) {
-                processLevelData(message);
+                    processLevelData(message);
+                } else if (message.startsWith("MENU:")) {
+                    processLevelMenu(message);
                 }
             }
         } catch (IOException e) {
@@ -133,6 +136,26 @@ public class NetworkClient {
             gameState.updateLever(parseLever(sections));
         } catch (Exception e) {
             System.out.println("Invalid level data: " + message);
+        }
+    }
+
+    /** MENU:current|message|1,Cave,Easy,true,true;2,... -- the level menu, decided on the server. */
+    private void processLevelMenu(String message) {
+        try {
+            String[] sections = message.substring("MENU:".length()).split("\\|", -1);
+            int current = Integer.parseInt(sections[0]);
+            String note = sections.length > 1 ? sections[1].strip() : "";
+            List<LevelMenuEntryState> rows = new ArrayList<>();
+            if (sections.length > 2 && !sections[2].isEmpty()) {
+                for (String entry : sections[2].split(";")) {
+                    String[] f = entry.split(",");
+                    rows.add(new LevelMenuEntryState(Integer.parseInt(f[0]), f[1], f[2],
+                            Boolean.parseBoolean(f[3]), Boolean.parseBoolean(f[4])));
+                }
+            }
+            gameState.updateLevelMenu(rows, current, note);
+        } catch (Exception e) {
+            System.out.println("Invalid level menu: " + message);
         }
     }
 
@@ -266,7 +289,9 @@ public class NetworkClient {
             EnemyType type = EnemyType.valueOf(fields[0]);
             double x = Double.parseDouble(fields[1]);
             double y = Double.parseDouble(fields[2]);
-            enemies.add(new EnemyState(type, x, y));
+            EnemyState enemy = new EnemyState(type, x, y);
+            enemy.setReloading(fields.length > 3 && Boolean.parseBoolean(fields[3]));
+            enemies.add(enemy);
         }
         return enemies;
     }
@@ -307,6 +332,13 @@ public class NetworkClient {
         }
     }
 
+
+    /** Asks the server to open a level from the level menu. The server's proxy may refuse it. */
+    public void sendSelectLevel(int levelNumber) {
+        if (output != null) {
+            output.println("SELECT_LEVEL:" + levelNumber);
+        }
+    }
 
     public void disconnect() {
         if (socket != null && !socket.isClosed()) {

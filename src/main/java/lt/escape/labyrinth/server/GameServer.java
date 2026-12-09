@@ -7,6 +7,7 @@ import java.net.Socket;
 import lt.escape.labyrinth.server.engine.GameWorld;
 import lt.escape.labyrinth.server.interactive.InteractiveElementFactory;
 import lt.escape.labyrinth.server.interactive.NormalElementFactory;
+import lt.escape.labyrinth.server.level.menu.LevelMenu;
 import lt.escape.labyrinth.shared.GameState;
 
 public class GameServer {
@@ -23,7 +24,13 @@ public class GameServer {
         // Swap NormalElementFactory for TimedElementFactory to get timed doors/buttons in every level.
         InteractiveElementFactory elementFactory = new NormalElementFactory(); //new TimedElementFactory()
 
-        world = new GameWorld(GameState.getInstance(), elementFactory);
+        // Proxy pattern: swap PROXY for REAL to put the real levels (all built
+        // up front, all unlocked) behind the level menu instead of the proxies.
+        LevelMenu.Mode menuMode = args.length > 0 && args[0].equalsIgnoreCase("real")
+                ? LevelMenu.Mode.REAL
+                : LevelMenu.Mode.PROXY;
+
+        world = new GameWorld(GameState.getInstance(), elementFactory, menuMode);
         world.start();
 
         Thread gameThread = new Thread(GameServer::gameLoop);

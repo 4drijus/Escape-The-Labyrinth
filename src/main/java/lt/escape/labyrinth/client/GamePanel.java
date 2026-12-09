@@ -2,7 +2,9 @@ package lt.escape.labyrinth.client;
 
 import java.awt.Color;
 import java.awt.Graphics;
+import java.awt.Graphics2D;
 import java.awt.Image;
+import java.awt.RenderingHints;
 
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -19,6 +21,11 @@ import lt.escape.labyrinth.client.scene.DecorationFlyweightFactory;
 import lt.escape.labyrinth.client.scene.DecorationGroup;
 import lt.escape.labyrinth.client.scene.DecorationSprite;
 import lt.escape.labyrinth.client.scene.SceneDecoration;
+import lt.escape.labyrinth.client.validation.NameCharacterHandler;
+import lt.escape.labyrinth.client.validation.NameControlCharacterHandler;
+import lt.escape.labyrinth.client.validation.NameLengthHandler;
+import lt.escape.labyrinth.client.validation.NameReservedWordHandler;
+import lt.escape.labyrinth.client.validation.NameValidationHandler;
 import lt.escape.labyrinth.shared.BulletState;
 import lt.escape.labyrinth.shared.ButtonState;
 import lt.escape.labyrinth.shared.DoorState;
@@ -37,6 +44,8 @@ public class GamePanel extends JPanel implements IObserver {
     private final InputHandler inputHandler;
     private final Timer gameTimer;
     private final SceneDecoration decorations = createDecorations();
+    private final LevelMenuView levelMenu = new LevelMenuView();
+    private final NameValidationHandler nameValidationChain = createNameValidationChain();
 
     private final PlayerRenderer[] playerRenderers = {
         createPlayerRenderer(),
@@ -63,13 +72,20 @@ public class GamePanel extends JPanel implements IObserver {
 
     private static final long EFFECT_HOLD_NANOS = 150_000_000L;
 
+    // Reload animation above a turret (see drawReloadDots).
+    private static final long RELOAD_DOT_STEP_MS = 200;
+    private static final int RELOAD_DOT_SIZE = 6;
+    private static final int RELOAD_DOT_GAP = 10;
+    private static final Color RELOAD_DOT_COLOR = new Color(255, 230, 120);
+
     public GamePanel(NetworkClient networkClient) {
         this.networkClient = networkClient;
         setBackground(Color.DARK_GRAY);
 
         inputHandler = new InputHandler(
                 networkClient,
-                this::editPlayerName
+                this::editPlayerName,
+                levelMenu
         );
         addKeyListener(inputHandler);
         setFocusable(true);
@@ -125,7 +141,6 @@ public class GamePanel extends JPanel implements IObserver {
         //root.remove(singleRock);
         //leftCluster.setPosition(170, 110);
 
-        
         System.out.println(
                 "Same flyweight: " + (rock == factory.getRock())
         );
@@ -207,10 +222,15 @@ public class GamePanel extends JPanel implements IObserver {
             g.drawRect((int) exit.getX(), (int) exit.getY(), (int) exit.getWidth(), (int) exit.getHeight());
         }
 
-        // Enemies
+        // Enemies -- a reloading turret gets three dots above it.
         for (EnemyState enemy : state.getEnemies()) {
             Image sprite = Assets.getEnemySprite(enemy.getType());
             g.drawImage(sprite, (int) enemy.getX(), (int) enemy.getY(), this);
+            if (enemy.isReloading()) {
+                int centerX = (int) enemy.getX() + sprite.getWidth(this) / 2;
+                int dotsY = enemy.getY() >= 12 ? (int) enemy.getY() - 10 : (int) enemy.getY() + sprite.getHeight(this) + 4;
+                drawReloadDots(g, centerX, dotsY, System.currentTimeMillis());
+            }
         }
 
         // Bullets
@@ -232,6 +252,34 @@ public class GamePanel extends JPanel implements IObserver {
         );
         drawHealth(g, "P1", state.getPlayer1Health(), 10, new Color(80, 140, 255));
         drawHealth(g, "P2", state.getPlayer2Health(), getWidth() - 110, new Color(255, 90, 90));
+
+        // Level menu overlay (Proxy pattern on the server decides what is locked/loaded).
+        levelMenu.draw(g, state, getWidth(), getHeight());
+    }
+
+    /**
+     * Reload animation: three dots, one filled, the filled one moving along
+     * every RELOAD_DOT_STEP_MS -- • ○ ○ -> ○ • ○ -> ○ ○ • -> • ○ ○ ...
+     * (centerX, y) is the middle of the row's top edge.
+     */
+    static void drawReloadDots(Graphics g, int centerX, int y, long timeMillis) {
+        int active = (int) ((timeMillis / RELOAD_DOT_STEP_MS) % 3);
+        Graphics2D g2 = (Graphics2D) g.create();
+        try {
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(RELOAD_DOT_COLOR);
+            int left = centerX - RELOAD_DOT_GAP - RELOAD_DOT_SIZE / 2;
+            for (int i = 0; i < 3; i++) {
+                int x = left + i * RELOAD_DOT_GAP;
+                if (i == active) {
+                    g2.fillOval(x, y, RELOAD_DOT_SIZE, RELOAD_DOT_SIZE);
+                } else {
+                    g2.drawOval(x, y, RELOAD_DOT_SIZE - 1, RELOAD_DOT_SIZE - 1);
+                }
+            }
+        } finally {
+            g2.dispose();
+        }
     }
 
     private void drawHealth(Graphics g, String label, int health, int x, Color color) {
@@ -273,16 +321,13 @@ public class GamePanel extends JPanel implements IObserver {
     }
 
     private void editPlayerName() {
-        System.out.println(
-                "N action, playerId = " + networkClient.getPlayerId()
-        );
         int index = networkClient.getPlayerId() - 1;
 
         if (index < 0 || index >= playerRenderers.length) {
             return;
         }
 
-        // stop movement before the dialog takes keyboard focus.
+        // Stop movement before the dialog takes keyboard focus.
         networkClient.sendCommand(PlayerCommand.STOP);
 
         String enteredName = JOptionPane.showInputDialog(
@@ -294,25 +339,33 @@ public class GamePanel extends JPanel implements IObserver {
 
         requestFocusInWindow();
 
-        // cancel keeps the current renderer unchanged.
+        // Cancel keeps the current renderer unchanged.
         if (enteredName == null) {
             return;
         }
 
         String name = enteredName.strip();
 
-        if (name.length() > 20) {
-            JOptionPane.showMessageDialog(
-                    this,
-                    "The name must contain no more than 20 characters."
-            );
-            requestFocusInWindow();
-            return;
+        // Empty input removes the name; non-empty input is validated.
+        if (!name.isEmpty()) {
+            String error = nameValidationChain.validate(name);
+
+            if (error != null) {
+                JOptionPane.showMessageDialog(
+                        this,
+                        error,
+                        "Invalid name",
+                        JOptionPane.WARNING_MESSAGE
+                );
+
+                requestFocusInWindow();
+                return;
+            }
         }
 
         PlayerRenderer current = playerRenderers[index];
 
-        // remove the previous name layer before replacing it.
+        // Remove the previous name layer before replacing it.
         if (current instanceof NameEffect nameEffect) {
             current = nameEffect.unwrap();
         }
@@ -320,11 +373,22 @@ public class GamePanel extends JPanel implements IObserver {
         if (name.isEmpty()) {
             playerRenderers[index] = current;
         } else {
-            // add a new decorator object at runtime.
+            // Add a new decorator object at runtime.
             playerRenderers[index] = new NameEffect(current, name);
         }
 
         repaint();
+    }
+
+    private static NameValidationHandler createNameValidationChain() {
+        NameValidationHandler first = new NameLengthHandler();
+
+        first
+                .setNext(new NameControlCharacterHandler())
+                .setNext(new NameCharacterHandler())
+                .setNext(new NameReservedWordHandler());
+
+        return first;
     }
 
     private Color colorFor(TileState tile) {
