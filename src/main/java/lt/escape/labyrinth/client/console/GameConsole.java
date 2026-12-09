@@ -13,10 +13,7 @@ import java.util.function.Consumer;
 /**
  * INTERPRETER: Client. Gets each line typed into this client's console,
  * has CommandParser build its expression tree, and interprets it.
- *
- * Every line runs on its own thread, so "wait" never freezes the game,
- * and "repeat 10 { +jump; wait 40 }" followed by "right 100" does both at
- * once. "cancel" stops everything still running.
+ * Each line runs on its own thread -- see "In-game console" in README.md.
  */
 public final class GameConsole {
 

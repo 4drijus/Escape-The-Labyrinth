@@ -7,6 +7,7 @@ import java.net.Socket;
 import lt.escape.labyrinth.server.engine.GameWorld;
 import lt.escape.labyrinth.server.interactive.InteractiveElementFactory;
 import lt.escape.labyrinth.server.interactive.NormalElementFactory;
+import lt.escape.labyrinth.server.level.menu.LevelMenu;
 import lt.escape.labyrinth.shared.GameState;
 
 public class GameServer {
@@ -18,15 +19,21 @@ public class GameServer {
     private static ClientHandler player1Handler;
     private static ClientHandler player2Handler;
 
-    /** Optional first argument: the port (5000 by default) -- the test suite runs its own server. */
+    /** Optional first argument: the port (5000 by default) -- the test suite runs its own server -- or "real" (see below). */
     public static void main(String[] args) {
-        int port = args.length > 0 ? Integer.parseInt(args[0]) : PORT;
+        int port = args.length > 0 && !args[0].equalsIgnoreCase("real") ? Integer.parseInt(args[0]) : PORT;
         System.out.println("Starting the server");
 
         // Swap NormalElementFactory for TimedElementFactory to get timed doors/buttons in every level.
         InteractiveElementFactory elementFactory = new NormalElementFactory(); //new TimedElementFactory()
 
-        world = new GameWorld(GameState.getInstance(), elementFactory);
+        // Proxy pattern: swap PROXY for REAL to put the real levels (all built
+        // up front, all unlocked) behind the level menu instead of the proxies.
+        LevelMenu.Mode menuMode = args.length > 0 && args[0].equalsIgnoreCase("real")
+                ? LevelMenu.Mode.REAL
+                : LevelMenu.Mode.PROXY;
+
+        world = new GameWorld(GameState.getInstance(), elementFactory, menuMode);
         snapshots = new Snapshots(world);
         world.start();
 

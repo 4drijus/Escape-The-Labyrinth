@@ -3,14 +3,18 @@ package lt.escape.labyrinth.server.engine;
 import lt.escape.labyrinth.server.enemy.Bullet;
 import lt.escape.labyrinth.server.enemy.Enemy;
 import lt.escape.labyrinth.server.enemy.SpikyBush;
+import lt.escape.labyrinth.server.enemy.Turret;
 import lt.escape.labyrinth.server.level.Level;
+import lt.escape.labyrinth.server.world.Tile;
 import lt.escape.labyrinth.server.world.Wall;
-import lt.escape.labyrinth.shared.PlayerState;
+import lt.escape.labyrinth.server.world.visitor.HidingVisitor;
+import lt.escape.labyrinth.shared.Player;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
+import java.util.function.Predicate;
 
 import static lt.escape.labyrinth.server.GameConstants.BULLET_SIZE;
 
@@ -18,12 +22,15 @@ import static lt.escape.labyrinth.server.GameConstants.BULLET_SIZE;
  * SUBSYSTEM: everything that hurts. Moves the enemies (each through its own
  * Strategy), collects the bullets they fire, flies the bullets (walls stop
  * them, players get hit), and applies contact damage from spiky bushes.
+ * ITERATOR's aggregate and client for reloading: turrets(condition) hands out
+ * a TurretIterator over the enemies, and update() reloads the turrets it selects.
  */
 final class EnemySystem {
 
     private final List<Enemy> enemies = new ArrayList<>();
     private final List<Bullet> bullets = new ArrayList<>();
     private List<Wall> walls = List.of();
+    private List<Tile> tiles = List.of();
     private double levelWidth;
     private double levelHeight;
 
@@ -32,20 +39,42 @@ final class EnemySystem {
         enemies.addAll(level.getEnemies());
         bullets.clear();
         walls = level.getWalls();
+        tiles = level.getTiles();
         levelWidth = level.getWidth();
         levelHeight = level.getHeight();
     }
 
-    void update(List<PlayerState> players, double deltaTime) {
+    void update(List<Player> players, double deltaTime) {
+        // Visitor: players hiding in a bush are left out, so turrets don't aim at them
+        // and chasers don't follow them. Bullets already flying can still hit anyone.
+        List<Player> visible = visiblePlayers(players);
         for (Enemy enemy : enemies) {
-            bullets.addAll(enemy.update(players, walls, deltaTime));
+            bullets.addAll(enemy.update(visible, walls, deltaTime));
         }
+
+        // Iterator: select the turrets that fired their whole magazine and reload them.
+        turrets(Turret::isOutOfAmmo).forEach(Turret::reload);
 
         updateBullets(players, deltaTime);
         applyContactDamage(players);
     }
 
-    private void updateBullets(List<PlayerState> players, double deltaTime) {
+    private List<Player> visiblePlayers(List<Player> players) {
+        List<Player> visible = new ArrayList<>(players.size());
+        for (Player player : players) {
+            if (!HidingVisitor.isHidden(player, tiles)) {
+                visible.add(player);
+            }
+        }
+        return visible;
+    }
+
+    /** Only the turrets that pass the condition, e.g. turrets(Turret::isOutOfAmmo). */
+    Iterable<Turret> turrets(Predicate<Turret> condition) {
+        return () -> new TurretIterator(enemies, condition);
+    }
+
+    private void updateBullets(List<Player> players, double deltaTime) {
         Iterator<Bullet> it = bullets.iterator();
         while (it.hasNext()) {
             Bullet bullet = it.next();
@@ -56,7 +85,7 @@ final class EnemySystem {
                 continue;
             }
 
-            for (PlayerState player : players) {
+            for (Player player : players) {
                 if (bullet.hits(player)) {
                     bullet.onHit(player);
                     it.remove();
@@ -76,10 +105,10 @@ final class EnemySystem {
     }
 
     /** Enemies like SpikyBush that damage on contact rather than by firing. */
-    private void applyContactDamage(List<PlayerState> players) {
+    private void applyContactDamage(List<Player> players) {
         for (Enemy enemy : enemies) {
             if (enemy instanceof SpikyBush bush) {
-                for (PlayerState player : players) {
+                for (Player player : players) {
                     if (bush.isTouching(player)) {
                         bush.damage(player);
                     }
